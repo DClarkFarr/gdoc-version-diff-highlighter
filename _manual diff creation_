@@ -1,0 +1,46 @@
+# 0) Prepare file structure 
+# - Remove any diff*.md files from previous runs
+# - Add two markdown verions to compare as before.md and after.md
+
+# 1) Create raw diff
+git diff --no-index \
+  --word-diff=plain \
+  --word-diff-regex='[^[:space:]]+' \
+  before.md after.md > diff1-raw.md
+
+# 2) Strip raw diff headers
+grep -vE '^(diff --git|index |--- |\+\+\+ |@@ )' diff1-raw.md > diff2-markers.md
+
+# 3) unescape things
+perl -0777 -pe '
+sub esc {
+  my ($s)=@_;
+
+  # Unescape common punctuation like \! -> !
+  $s =~ s/\\([!\?\.\,\:\;\(\)\"\#])/$1/g;
+
+  # Escape only what can break our wrapper
+  $s =~ s/\\/\\\\/g;
+  $s =~ s/([\[\]])/\\$1/g;
+
+  return $s;
+}
+s/\{\+(.+?)\+\}/"[".esc($1)."]{custom-style=\"AddedText\"}"/gse;
+s/\[\-(.+?)\-\]/"[".esc($1)."]{custom-style=\"DeletedText\"}"/gse;
+' diff2-markers.md > diff3-pandoc.md
+
+# 4) Fix stranded asterisks (preserve good italics, escape broken lines)
+python3 ./utils/fix_span_italics.py < diff3-pandoc.md > diff4-pandoc-fixed.md
+
+# 5) Remove deletions
+python3 ./utils/remove_deleted_spans.py < diff4-pandoc-fixed.md > diff5-pandoc-fixed-nodeletes.md
+
+# 6) Fix broken lines by joining them
+python3 ./utils/join_broken_lines.py < diff5-pandoc-fixed-nodeletes.md > diff6-pandoc-lines-joined.md
+
+# 7) Test parse
+pandoc -f markdown-smart-implicit_figures-tex_math_dollars diff6-pandoc-lines-joined.md -t plain -o /dev/null
+
+# 8) Export docx
+pandoc -f markdown-smart-implicit_figures-tex_math_dollars diff6-pandoc-lines-joined.md \
+  -o diff8.docx --reference-doc=utils/reference.docx
